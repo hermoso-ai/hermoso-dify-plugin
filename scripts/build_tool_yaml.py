@@ -124,8 +124,10 @@ TOOLS = [
         label=L("Generate Image", "生成图片"),
         human=L("Generate an ad image from a prompt, on-brand by default, and return its URL. Spends credits.",
                 "根据提示词生成广告图片（默认符合品牌风格），并返回图片链接。消耗额度。"),
-        llm="Generates one finished image from a prompt and returns its hosted URL. The call waits for the "
-            "image, usually under a minute. By default it uses the account's saved brand references so the "
+        llm="Generates one finished image from a prompt and returns image_url. The call waits up to 40 seconds "
+            "for the image; if it is not ready by then it returns status=rendering with a job_id, and you call "
+            "get_job with it until status is done (image_url is then set) or error. Never call generate_image "
+            "again for the same request while its job is rendering: that spends credits twice. By default it uses the account's saved brand references so the "
             "result is on-brand; set use_brand to false for a plain prompt-only generation. reference_images "
             "composites real product or logo images into the scene. Spends Hermoso credits.",
         params=[
@@ -155,12 +157,11 @@ TOOLS = [
     dict(
         name="generate_video",
         label=L("Generate Video", "生成视频"),
-        human=L("Start a video render from a prompt. Long-running: returns the video URL if it finishes quickly, otherwise a job id to poll with Get Job. Spends credits.",
-                "根据提示词开始渲染视频。耗时较长：若很快完成则返回视频链接，否则返回任务 ID，请用“查询任务”轮询。消耗额度。"),
-        llm="Starts ONE video render from a prompt. LONG-RUNNING: renders take 1 to 3 minutes. This tool waits "
-            "up to about 45 seconds; if the clip is ready it returns video_url, otherwise it returns "
-            "status=rendering with a job_id. When you get a job_id, call get_job with it until status is done "
-            "or error. NEVER call generate_video again for the same request while a job is rendering: that "
+        human=L("Start a video render from a prompt. Returns a job id at once; poll it with Get Job until the video URL is ready. Spends credits.",
+                "根据提示词开始渲染视频。立即返回任务 ID，请用“查询任务”轮询，直到返回视频链接。消耗额度。"),
+        llm="Starts ONE video render from a prompt. LONG-RUNNING: renders take 1 to 3 minutes. This tool does "
+            "not wait: it returns status=rendering with a job_id as soon as the render is queued. Call get_job "
+            "with that job_id every few seconds until status is done (video_url is then set) or error. NEVER call generate_video again for the same request while a job is rendering: that "
             "spends credits twice. Spends Hermoso credits.",
         params=[
             P("prompt", "string", L("Prompt", "提示词"),
@@ -188,16 +189,16 @@ TOOLS = [
     dict(
         name="get_job",
         label=L("Get Job", "查询任务"),
-        human=L("Check a render job started by Generate Video. Returns its status and the media URL when done. Free.",
-                "查询由“生成视频”启动的渲染任务，返回状态，完成后返回媒体链接。免费。"),
-        llm="Polls a render job by id. Returns status (queued, running, done, error or not_found), progress, and "
-            "on done the media URL. Each call can wait up to about 45 seconds, and a render takes 1 to 3 "
-            "minutes, so several calls are normal. Keep calling until done or error. not_found is final: stop "
+        human=L("Check a render job started by Generate Video or Generate Image. Returns its status and the media URL when done. Free.",
+                "查询由“生成视频”或“生成图片”启动的渲染任务，返回状态，完成后返回媒体链接。免费。"),
+        llm="Reads a render job by id and answers at once. Returns status (rendering, done, error or not_found), "
+            "progress, and on done the media URL (video_url for a video, image_url for an image). A video takes "
+            "1 to 3 minutes, so call it every few seconds and expect several calls. Keep calling until done or error. not_found is final: stop "
             "polling and do not start the render again. Free.",
         params=[
             P("job_id", "string", L("Job id", "任务 ID"),
               L("The job id returned by Generate Video, for example job_abc123.", "“生成视频”返回的任务 ID，例如 job_abc123。"),
-              "The job id returned by generate_video, for example job_abc123.", required=True),
+              "The job id returned by generate_video or generate_image, for example job_abc123.", required=True),
         ],
     ),
     dict(

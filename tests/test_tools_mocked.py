@@ -50,40 +50,62 @@ def test_generate_image_refuses_non_https_reference(api, run):
     assert api.calls == []
 
 
-def test_generate_video_still_rendering_returns_job_id(api, run):
-    api.on("POST", "/tools/generate_video", tool_result("generate_video", "Still rendering", {"jobId": "job_abc", "url": None, "stillRendering": True, "raw": None}))
+def test_generate_video_queues_with_wait_zero_and_returns_job_id(api, run):
+    api.on("POST", "/tools/generate_video", {"object": "tool_job", "tool": "generate_video", "job_id": "job_abc", "status": "queued", "poll": "/v1/jobs/job_abc", "retry_after_seconds": 5}, status=202)
     payload, text = run("generate_video", {"prompt": "a shoe on a ridge", "duration_seconds": 8})
     assert api.last["json"] == {"prompt": "a shoe on a ridge", "aspectRatio": "9:16", "durationSeconds": 8.0}
+    assert api.last["params"] == {"wait": "0"}
+    assert api.last["headers"].get("Idempotency-Key")
     assert payload["status"] == "rendering" and payload["job_id"] == "job_abc" and payload["video_url"] == ""
     assert "get_job" in text and "job_abc" in text
 
 
-def test_generate_video_finished_inline(api, run):
+def test_generate_video_finished_inline_still_reads(api, run):
     api.on("POST", "/tools/generate_video", tool_result("generate_video", "Video ready", {"jobId": "job_abc", "url": "https://assets.hermoso.ai/a/v.mp4", "model": "M", "creditsUsed": 1}))
     payload, _ = run("generate_video", {"prompt": "x", "audio": False})
     assert api.last["json"]["audio"] is False
     assert payload["status"] == "done" and payload["video_url"].endswith("v.mp4")
 
 
+def test_generate_image_not_ready_returns_job(api, run):
+    api.on("POST", "/tools/generate_image", {"object": "tool_job", "tool": "generate_image", "job_id": "job_img", "status": "queued"}, status=202)
+    payload, text = run("generate_image", {"prompt": "a shoe"})
+    assert api.last["params"] == {"wait": "40"}
+    assert payload["status"] == "rendering" and payload["job_id"] == "job_img" and payload["image_url"] == ""
+    assert "get_job" in text and "job_img" in text
+
+
 @pytest.mark.parametrize(
-    ("data", "status"),
+    ("job", "status"),
     [
-        ({"id": "job_1", "status": "running", "progress": 0.4}, "rendering"),
-        ({"id": "job_1", "status": "queued"}, "rendering"),
-        ({"id": "job_1", "status": "done", "url": "https://assets.hermoso.ai/a/v.mp4"}, "done"),
-        ({"id": "job_1", "status": "error", "error": "model refused"}, "error"),
-        ({"id": "job_1", "status": "not_found"}, "not_found"),
+        ({"status": "running", "progress": 0.4, "type": "video"}, "rendering"),
+        ({"status": "queued", "type": "video"}, "rendering"),
+        ({"status": "done", "type": "video", "url": "https://assets.hermoso.ai/a/v.mp4", "poster_url": "https://assets.hermoso.ai/a/v.jpg", "credits_used": 105}, "done"),
+        ({"status": "error", "type": "video", "error_message": "model refused"}, "error"),
     ],
 )
-def test_get_job_statuses(api, run, data, status):
-    api.on("POST", "/tools/get_job", tool_result("get_job", "Job job_1", data))
+def test_get_job_reads_v1_jobs(api, run, job, status):
+    api.on("GET", "/jobs/job_1", {"object": "job", "id": "job_1", "progress": 0, "url": None, "poster_url": None, "model": None, "credits_used": None, "error_message": None, **job})
     payload, text = run("get_job", {"job_id": "job_1"})
-    assert api.last["json"] == {"id": "job_1"}
+    assert api.last["method"] == "GET" and api.last["path"] == "/jobs/job_1"
     assert payload["status"] == status and payload["job_id"] == "job_1"
-    if status == "not_found":
-        assert "Stop polling" in text
+    if status == "done":
+        assert payload["video_url"].endswith("v.mp4") and payload["image_url"] == "" and payload["credits_used"] == 105
     if status == "error":
         assert "model refused" in text
+
+
+def test_get_job_image_done_sets_image_url(api, run):
+    api.on("GET", "/jobs/job_2", {"object": "job", "id": "job_2", "type": "image", "status": "done", "url": "https://assets.hermoso.ai/a/i.png"})
+    payload, _ = run("get_job", {"job_id": "job_2"})
+    assert payload["status"] == "done" and payload["image_url"].endswith("i.png") and payload["video_url"] == ""
+
+
+def test_get_job_not_found_is_final(api, run):
+    api.on("GET", "/jobs/job_x", {"error": {"code": "job_not_found", "message": "No job with id"}}, status=404)
+    payload, text = run("get_job", {"job_id": "job_x"})
+    assert payload["status"] == "not_found" and payload["job_id"] == "job_x"
+    assert "Stop polling" in text
 
 
 def test_schedule_post_builds_v1_body(api, run):

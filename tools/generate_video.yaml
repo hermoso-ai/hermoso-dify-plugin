@@ -6,13 +6,13 @@ identity:
     zh_Hans: 生成视频
 description:
   human:
-    en_US: 'Start a video render from a prompt. Long-running: returns the video URL if it finishes quickly, otherwise a job
-      id to poll with Get Job. Spends credits.'
-    zh_Hans: 根据提示词开始渲染视频。耗时较长：若很快完成则返回视频链接，否则返回任务 ID，请用“查询任务”轮询。消耗额度。
-  llm: 'Starts ONE video render from a prompt. LONG-RUNNING: renders take 1 to 3 minutes. This tool waits up to about 45 seconds;
-    if the clip is ready it returns video_url, otherwise it returns status=rendering with a job_id. When you get a job_id,
-    call get_job with it until status is done or error. NEVER call generate_video again for the same request while a job is
-    rendering: that spends credits twice. Spends Hermoso credits.'
+    en_US: Start a video render from a prompt. Returns a job id at once; poll it with Get Job until the video URL is ready.
+      Spends credits.
+    zh_Hans: 根据提示词开始渲染视频。立即返回任务 ID，请用“查询任务”轮询，直到返回视频链接。消耗额度。
+  llm: 'Starts ONE video render from a prompt. LONG-RUNNING: renders take 1 to 3 minutes. This tool does not wait: it returns
+    status=rendering with a job_id as soon as the render is queued. Call get_job with that job_id every few seconds until
+    status is done (video_url is then set) or error. NEVER call generate_video again for the same request while a job is rendering:
+    that spends credits twice. Spends Hermoso credits.'
 parameters:
 - name: prompt
   type: string

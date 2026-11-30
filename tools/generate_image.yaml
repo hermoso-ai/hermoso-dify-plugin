@@ -8,10 +8,12 @@ description:
   human:
     en_US: Generate an ad image from a prompt, on-brand by default, and return its URL. Spends credits.
     zh_Hans: 根据提示词生成广告图片（默认符合品牌风格），并返回图片链接。消耗额度。
-  llm: Generates one finished image from a prompt and returns its hosted URL. The call waits for the image, usually under
-    a minute. By default it uses the account's saved brand references so the result is on-brand; set use_brand to false for
+  llm: 'Generates one finished image from a prompt and returns image_url. The call waits up to 40 seconds for the image; if
+    it is not ready by then it returns status=rendering with a job_id, and you call get_job with it until status is done (image_url
+    is then set) or error. Never call generate_image again for the same request while its job is rendering: that spends credits
+    twice. By default it uses the account''s saved brand references so the result is on-brand; set use_brand to false for
     a plain prompt-only generation. reference_images composites real product or logo images into the scene. Spends Hermoso
-    credits.
+    credits.'
 parameters:
 - name: prompt
   type: string

@@ -1,6 +1,6 @@
 [project]
 name = "hermoso-dify-plugin"
-version = "0.0.1"
+version = "0.0.3"
 description = "Hermoso tool plugin for Dify"
 requires-python = ">=3.12"
 dependencies = [
