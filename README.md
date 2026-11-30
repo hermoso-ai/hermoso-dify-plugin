@@ -2,7 +2,7 @@
 
 Give a Dify agent or workflow a marketing toolkit: research the ads that are winning in a market, generate on-brand image and video ads, and schedule posts to your own social channels.
 
-[Hermoso](https://hermoso.ai) is an AI marketing agent and AI ad generator with a REST API. No markup on models. This plugin is a thin client for that API. It talks to one host, `app.hermoso.ai`, over HTTPS.
+[Hermoso](https://hermoso.ai) is an AI marketing agent and AI ad generator with a REST API. No markup on AI models. Beyond what this plugin covers, Hermoso also launches the site or app your AI writes (hosting, a domain and email on that domain), publishes to 18 social and publishing channels and runs ad campaigns on 14 ad platforms, with 1,800+ tools over its REST API and MCP server. This plugin is a thin client for that API. It talks to one host, `app.hermoso.ai`, over HTTPS.
 
 - Source repository: https://github.com/hermoso-ai/hermoso-dify-plugin
 - API reference: https://hermoso.ai/docs/api
@@ -19,7 +19,7 @@ Give a Dify agent or workflow a marketing toolkit: research the ads that are win
 | Research Ads | Open-ended ad research with a written summary (30 to 60 seconds) | Yes |
 | Generate Image | One finished ad image from a prompt, on-brand by default | Yes |
 | Generate Video | Starts a video render (long-running, see below) | Yes |
-| Get Job | Status of a render job, and the media URL when it is done | No |
+| Get Job | Status of a video or image render job, and the media URL when it is done | No |
 | List Library | Images and videos already generated in the account | No |
 | Schedule Post | Schedules a post to one or more connected channels | No (posts to X are the one exception) |
 | List Scheduled Posts | Scheduled and published posts with per-channel results | No |
@@ -61,9 +61,11 @@ Each tool returns a JSON object and a short text summary. Use the JSON fields as
 
 A video render takes one to three minutes, longer than one tool call should wait.
 
-1. **Generate Video** waits up to about 45 seconds. If the clip is ready it returns `status: done` and `video_url`. Otherwise it returns `status: rendering` and a `job_id`.
-2. Call **Get Job** with that `job_id` until `status` is `done` or `error`. In a workflow, put Get Job in a loop with a short wait between calls.
+1. **Generate Video** does not wait. It queues the render (`POST /v1/tools/generate_video?wait=0`) and returns `status: rendering` and a `job_id` at once, so it fits inside any step time limit.
+2. Call **Get Job** with that `job_id` every few seconds until `status` is `done` (then `video_url` is set) or `error`. Get Job reads `GET /v1/jobs/{id}` and answers at once. In a workflow, put Get Job in a loop with a short wait between calls.
 3. Never call Generate Video again for the same request while a job is rendering. That would run a second render and spend credits twice.
+
+**Generate Image** waits up to 40 seconds for the image, which is usually enough. If it is not ready by then, it returns `status: rendering` and a `job_id` the same way, and Get Job returns `image_url` when it is done.
 
 `status: not_found` from Get Job is final. Stop polling that id.
 

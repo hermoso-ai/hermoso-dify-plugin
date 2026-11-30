@@ -17,6 +17,6 @@ covered by mocked tests only, because they spend credits or write to real social
 Package and validate:
 
 ```bash
-dify plugin package . -o hermoso-0.0.1.difypkg
-python3 validator/validate-difypkg.py hermoso-0.0.1.difypkg --output-dir ./validation-report
+dify plugin package . -o hermoso-0.0.3.difypkg
+python3 validator/validate-difypkg.py hermoso-0.0.3.difypkg --output-dir ./validation-report
 ```

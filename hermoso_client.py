@@ -8,10 +8,12 @@ from __future__ import annotations
 
 from typing import Any
 
+import uuid
+
 import requests
 
 BASE_URL = "https://app.hermoso.ai/v1"
-USER_AGENT = "hermoso-dify-plugin/0.0.1"
+USER_AGENT = "hermoso-dify-plugin/0.0.3"
 
 # Reads answer in a second or two. Tool calls that run a model can take far
 # longer, so they get most of the plugin's 120 second request budget.
@@ -62,11 +64,13 @@ class HermosoClient:
         params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
         timeout: int = READ_TIMEOUT,
+        extra_headers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         headers = {
             "Authorization": f"Bearer {self._key}",
             "Accept": "application/json",
             "User-Agent": USER_AGENT,
+            **(extra_headers or {}),
         }
         try:
             resp = self._http.request(
@@ -133,10 +137,38 @@ class HermosoClient:
 
     # -- the tool passthrough --------------------------------------------------------------------
 
-    def call_tool(self, name: str, args: dict[str, Any] | None = None, timeout: int = RUN_TIMEOUT) -> dict[str, Any]:
-        """POST /v1/tools/{name}. Answers {object:'tool_result', tool, text, data}."""
+    def get_job(self, job_id: str) -> dict[str, Any]:
+        """GET /v1/jobs/{id}. Answers the job resource {object:'job', id, status, url, ...}."""
+        return self.request("GET", f"/jobs/{requests.utils.quote(job_id, safe='')}")
+
+    # -- the tool passthrough --------------------------------------------------------------------
+
+    def call_tool(
+        self,
+        name: str,
+        args: dict[str, Any] | None = None,
+        timeout: int = RUN_TIMEOUT,
+        *,
+        wait: int | None = None,
+    ) -> dict[str, Any]:
+        """POST /v1/tools/{name}. Answers {object:'tool_result', tool, text, data}.
+
+        `wait` is only sent for renders. wait=0 answers 202 {object:'tool_job', job_id, status} as soon as the
+        render is queued; a number of seconds (at most 45) holds the call that long first. A render call also
+        carries an Idempotency-Key, so a transport retry of the same call returns the same job instead of a
+        second render.
+        """
         clean = {k: v for k, v in (args or {}).items() if v is not None and v != ""}
-        return self.request("POST", f"/tools/{name}", json_body=clean, timeout=timeout)
+        if wait is None:
+            return self.request("POST", f"/tools/{name}", json_body=clean, timeout=timeout)
+        return self.request(
+            "POST",
+            f"/tools/{name}",
+            params={"wait": str(int(wait))},
+            json_body=clean,
+            timeout=timeout,
+            extra_headers={"Idempotency-Key": str(uuid.uuid4())},
+        )
 
 
 def split_list(value: Any) -> list[str]:
@@ -185,34 +217,65 @@ def media_url(result: dict[str, Any], keys: tuple[str, ...] = ("url", "video", "
 
 
 _STILL_RENDERING = (
-    "Still rendering. Call get_job with job_id {job_id} until status is done or error. Renders take "
-    "1 to 3 minutes. Do not call generate_video again for this request: that would spend credits twice."
+    "Still rendering. Call get_job with job_id {job_id} every few seconds until status is done or error. "
+    "Videos take 1 to 3 minutes. Do not start the render again for this request: that would spend credits twice."
 )
 
 
-def job_output(result: dict[str, Any], job_id: str = "") -> dict[str, Any]:
-    """One shape for generate_video and get_job: {status, job_id, video_url, ...}.
+def _str(value: Any) -> str:
+    return value if isinstance(value, str) else ""
 
-    generate_video answers {jobId, url, stillRendering}; get_job answers {id, status, progress, url,
-    error}. Both are folded into the same fields so a workflow can branch on `status` alone.
+
+def job_output(result: dict[str, Any], job_id: str = "", kind: str = "") -> dict[str, Any]:
+    """One shape for every render answer: {status, job_id, url, video_url, image_url, ...}.
+
+    Three answers are folded into it, so a workflow can branch on `status` alone:
+      - the 202 a wait=0 call answers: {object:'tool_job', job_id, status:'queued'}
+      - the job resource GET /v1/jobs/{id} answers: {object:'job', id, type, status, url, poster_url, model,
+        credits_used, error_message, progress}
+      - a 200 tool result: data {jobId, url|video|image, stillRendering, model, creditsUsed}
     """
-    data = result.get("data") if isinstance(result.get("data"), dict) else {}
-    jid = str(data.get("jobId") or data.get("id") or job_id or "")
-    url = media_url(result)
-    status = str(data.get("status") or "").lower()
-    if not status:
-        status = "done" if url else ("rendering" if data.get("stillRendering") or jid else "unknown")
-    if status in ("queued", "running"):
+    obj = result.get("object")
+    if obj == "tool_job":
+        jid = str(result.get("job_id") or job_id or "")
+        status = str(result.get("status") or "queued").lower()
+        url, poster, model, credits, progress, error = "", "", "", None, 0, ""
+    elif obj == "job":
+        jid = str(result.get("id") or job_id or "")
+        status = str(result.get("status") or "").lower()
+        url = _str(result.get("url"))
+        poster = _str(result.get("poster_url"))
+        model = _str(result.get("model"))
+        credits = result.get("credits_used")
+        progress = result.get("progress")
+        error = _str(result.get("error_message"))
+        kind = kind or str(result.get("type") or "")
+    else:
+        data = result.get("data") if isinstance(result.get("data"), dict) else {}
+        jid = str(data.get("jobId") or data.get("id") or job_id or "")
+        url = media_url(result)
+        status = str(data.get("status") or "").lower()
+        if not status:
+            status = "done" if url else ("rendering" if data.get("stillRendering") or jid else "unknown")
+        poster = _str(data.get("poster"))
+        model = _str(data.get("model"))
+        credits = data.get("creditsUsed")
+        progress = data.get("progress")
+        error = _str(data.get("error"))
+    if status in ("queued", "running", "pending"):
         status = "rendering" if not url else "done"
+    is_image = kind == "image"
     out: dict[str, Any] = {
         "status": status,  # rendering | done | error | not_found | unknown
         "job_id": jid,
-        "video_url": url,
-        "poster_url": data.get("poster") if isinstance(data.get("poster"), str) else "",
-        "model": data.get("model") if isinstance(data.get("model"), str) else "",
-        "credits_used": data.get("creditsUsed"),
-        "progress": data.get("progress"),
-        "error": data.get("error") if isinstance(data.get("error"), str) else "",
+        "url": url,
+        "video_url": "" if is_image else url,
+        "image_url": url if is_image else "",
+        "poster_url": poster,
+        "model": model,
+        "credits_used": credits,
+        "progress": progress,
+        "error": error,
     }
     if status == "done":
         out["message"] = f"Render ready: {url}" if url else (str(result.get("text") or "") or "Render finished.")
@@ -224,7 +287,7 @@ def job_output(result: dict[str, Any], job_id: str = "") -> dict[str, Any]:
             "on the strength of this."
         )
     elif status == "error":
-        out["message"] = f"Render failed: {out['error'] or str(result.get('text') or '')}"
+        out["message"] = f"Render failed: {error or str(result.get('text') or '')}"
     else:
         out["message"] = str(result.get("text") or "")
     return out

@@ -4,7 +4,11 @@ from typing import Any
 from dify_plugin import Tool
 from dify_plugin.entities.tool import ToolInvokeMessage
 
-from hermoso_client import HermosoClient, HermosoError, as_bool, media_url, split_list, tool_output
+from hermoso_client import HermosoClient, HermosoError, as_bool, job_output, media_url, split_list, tool_output
+
+# Hold the call this long for the image (an image is usually ready well inside it). If it is not, the API
+# answers 202 with a job id, and get_job polls it. Comfortably inside the plugin's 120 second budget.
+IMAGE_WAIT_SECONDS = 40
 
 
 class GenerateImageTool(Tool):
@@ -24,7 +28,15 @@ class GenerateImageTool(Tool):
         }
         if refs:
             args["refImages"] = refs
-        r = HermosoClient.from_credentials(self.runtime.credentials).call_tool("generate_image", args)
+        r = HermosoClient.from_credentials(self.runtime.credentials).call_tool(
+            "generate_image", args, wait=IMAGE_WAIT_SECONDS
+        )
+        data = r.get("data") if isinstance(r.get("data"), dict) else {}
+        if r.get("object") == "tool_job" or data.get("stillRendering"):
+            job = job_output(r, kind="image")
+            yield self.create_json_message(job)
+            yield self.create_text_message(job["message"])
+            return
         out = tool_output(r)
         out["image_url"] = media_url(r, ("image", "url"))
         yield self.create_json_message(out)

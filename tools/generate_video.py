@@ -26,7 +26,7 @@ class GenerateVideoTool(Tool):
             args["durationSeconds"] = float(duration)
         if not as_bool(tool_parameters.get("audio"), True):
             args["audio"] = False
-        r = HermosoClient.from_credentials(self.runtime.credentials).call_tool("generate_video", args)
-        out = job_output(r)
+        r = HermosoClient.from_credentials(self.runtime.credentials).call_tool("generate_video", args, wait=0)
+        out = job_output(r, kind="video")
         yield self.create_json_message(out)
         yield self.create_text_message(out["message"])
