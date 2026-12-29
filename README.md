@@ -2,7 +2,7 @@
 
 Give a Dify agent or workflow a marketing toolkit: research the ads that are winning in a market, generate on-brand image and video ads, and schedule posts to your own social channels.
 
-[Hermoso](https://hermoso.ai) is an AI marketing agent and AI ad generator with a REST API. No markup on AI models. Beyond what this plugin covers, Hermoso also launches the site or app your AI writes (hosting, a domain and email on that domain), publishes to 18 social and publishing channels and runs ad campaigns on 14 ad platforms, with 1,800+ tools over its REST API and MCP server. This plugin is a thin client for that API. It talks to one host, `app.hermoso.ai`, over HTTPS.
+[Hermoso](https://hermoso.ai) is an AI marketing agent and AI ad generator with a REST API. No markup on AI models. Beyond what this plugin covers, Hermoso also launches the site or app your AI writes (hosting, a domain and email on that domain), publishes to 18 social and publishing channels and runs ad campaigns on 16 ad platforms, with 1,800+ tools over its REST API and MCP server. This plugin is a thin client for that API. It talks to one host, `app.hermoso.ai`, over HTTPS.
 
 - Source repository: https://github.com/hermoso-ai/hermoso-dify-plugin
 - API reference: https://hermoso.ai/docs/api
